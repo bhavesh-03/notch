@@ -64,6 +64,14 @@ final class NotchSettings {
     /// Features whose pop-up the user turned off. Stored as the exceptions, so a feature that gains
     /// a pop-up in a later version starts with it on.
     private(set) var mutedPopUps: Set<NotchFeature>
+    /// How long the clipboard preview pop-up stays visible after copying, in seconds.
+    var clipboardPreviewDuration: Double {
+        didSet {
+            let clamped = clipboardPreviewDuration.clamped(to: Self.clipboardPreviewDurationRange)
+            if clipboardPreviewDuration != clamped { clipboardPreviewDuration = clamped; return }
+            save(clipboardPreviewDuration, Keys.clipboardPreviewDuration)
+        }
+    }
 
     /// The timer's length in seconds: set here or with the timer page's ruler, and kept across launches.
     var timerLength: Double {
@@ -98,6 +106,8 @@ final class NotchSettings {
     @ObservationIgnored var onTimerLengthChanged: ((Double) -> Void)?
 
     static let hoverDelayRange: ClosedRange<Double> = 0...1
+    static let defaultClipboardPreviewDuration: Double = 2.5
+    static let clipboardPreviewDurationRange: ClosedRange<Double> = 0.1...5.0
     static let defaultCornerRadius: Double = 24
     static let cornerRadiusRange: ClosedRange<Double> = 12...32
 
@@ -133,6 +143,8 @@ final class NotchSettings {
         hapticFeedbackEnabled = defaults.object(forKey: Keys.hapticFeedbackEnabled) as? Bool ?? false
         showsSettingsButton = defaults.object(forKey: Keys.showsSettingsButton) as? Bool ?? true
         mutedPopUps = Set(Self.features(forKey: Keys.mutedPopUps, in: defaults))
+        clipboardPreviewDuration = (defaults.object(forKey: Keys.clipboardPreviewDuration) as? Double)?
+            .clamped(to: Self.clipboardPreviewDurationRange) ?? Self.defaultClipboardPreviewDuration
         homeLayout = defaults.data(forKey: Keys.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .default
         timerLength = (defaults.object(forKey: Keys.timerLength) as? Double)?.clamped(to: TimerState.durationRange) ?? Self.defaultTimerLength
         timerPresets = Self.normalized(presets: defaults.array(forKey: Keys.timerPresets) as? [Double])
@@ -234,6 +246,7 @@ final class NotchSettings {
         swipeNavigationEnabled = true
         hapticFeedbackEnabled = false
         mutedPopUps = []
+        clipboardPreviewDuration = Self.defaultClipboardPreviewDuration
         save([String](), Keys.mutedPopUps)
     }
 
@@ -284,6 +297,7 @@ final class NotchSettings {
         static let hapticFeedbackEnabled = "settings.hapticFeedbackEnabled"
         static let showsSettingsButton = "settings.showsSettingsButton"
         static let mutedPopUps = "settings.mutedPopUps"
+        static let clipboardPreviewDuration = "settings.clipboardPreviewDurationSeconds"
         static let homeLayout = "settings.homeLayout"
         static let timerLength = "settings.timerLength"
         static let timerPresets = "settings.timerPresets"

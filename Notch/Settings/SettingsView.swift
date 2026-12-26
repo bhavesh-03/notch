@@ -36,7 +36,7 @@ enum SettingsTab: CaseIterable {
         case .features: CGSize(width: 500, height: 540)
         case .home: CGSize(width: 500, height: 400)
         case .look: CGSize(width: 500, height: 440)
-        case .behavior: CGSize(width: 500, height: 492)
+        case .behavior: CGSize(width: 500, height: 536)
         case .timer: CGSize(width: 500, height: 568)
         case .terminal: CGSize(width: 500, height: 220)
         case .calendar: CGSize(width: 500, height: 460)
@@ -461,6 +461,18 @@ struct BehaviorSettings: View {
                         set: { settings.setShowsPopUp(for: feature, $0) }
                     ))
                     .disabled(!settings.isVisible(feature))
+
+                    if feature == .clipboard, settings.isVisible(.clipboard) {
+                        LabeledContent("Clipboard duration") {
+                            SteppedSlider(
+                                value: $settings.clipboardPreviewDuration,
+                                in: NotchSettings.clipboardPreviewDurationRange,
+                                step: 0.05,
+                                label: Self.formatPreviewDuration
+                            )
+                        }
+                        .disabled(!settings.showsPopUp(for: .clipboard))
+                    }
                 }
             } header: {
                 Text("Pop-ups")
@@ -471,6 +483,14 @@ struct BehaviorSettings: View {
 
             ResetSection { settings.resetBehavior() }
         }
+    }
+
+    static func formatPreviewDuration(_ seconds: Double) -> String {
+        let ms = Int((seconds * 1000).rounded())
+        if ms < 1000 { return "\(ms) ms" }
+        if ms % 1000 == 0 { return "\(ms / 1000) s" }
+        if ms % 100 == 0 { return "\(ms / 1000).\((ms % 1000) / 100) s" }
+        return "\(ms / 1000).\(String(format: "%02d", (ms % 1000) / 10)) s"
     }
 }
 

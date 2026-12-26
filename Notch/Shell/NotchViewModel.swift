@@ -333,8 +333,9 @@ final class NotchViewModel {
 
     func showClipboardPreview() {
         guard settings.isVisible(.clipboard), settings.showsPopUp(for: .clipboard) else { return }
+        let duration: Duration = .milliseconds(Int((settings.clipboardPreviewDuration * 1000).rounded()))
         guard isExpanded else {
-            showActivity(from: clipboard)
+            showActivity(from: clipboard, for: duration)
             return
         }
         guard !isEditingHome, selectedTabModule !== clipboard, selectedTabModule !== shelf else { return }
@@ -342,7 +343,7 @@ final class NotchViewModel {
         showsClipboardOverExpanded = true
         clipboardTask?.cancel()
         clipboardTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.5))
+            try? await Task.sleep(for: duration)
             if !Task.isCancelled { self?.hideClipboardPreview() }
         }
     }
