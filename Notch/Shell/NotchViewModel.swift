@@ -38,6 +38,7 @@ final class NotchViewModel {
     let timer: TimerController
     let calendar = CalendarMonitor()
     let shelf = ShelfStore()
+    let clipboard: ClipboardMonitor
     let nowPlaying = NowPlayingMonitor()
     let mirror = MirrorCamera()
     let stats = SystemStatsMonitor()
@@ -45,6 +46,7 @@ final class NotchViewModel {
     let bluetooth = BluetoothMonitor()
     let notes: NotesStore
     let calculator = CalculatorModel()
+    let terminal = TerminalSession()
     let launchAtLogin = LaunchAtLogin()
     let settings: NotchSettings
 
@@ -106,6 +108,18 @@ final class NotchViewModel {
         return [nil] + tabs + buttons
     }
 
+    var allowsTabSwipes: Bool {
+        isExpanded && settings.swipeNavigationEnabled && !isEditingHome && !isEditingText
+            && selectedTabModule?.tab?.style != .page
+    }
+
+    func canStartTabSwipe(at point: CGPoint) -> Bool {
+        guard allowsTabSwipes, geometry.panelRect.contains(point) else { return false }
+        // Files scrolls vertically. Clipboard only needs horizontal swipes over overflowing cards.
+        return selectedTabModule !== clipboard
+            || !ClipboardGalleryLayout.capturesSwipe(at: point, in: geometry, itemCount: clipboard.history.count)
+    }
+
     /// Moves to the next (forward = true) or previous (forward = false) tab, stopping at edges.
     func navigateTab(forward: Bool) {
         // Modal pages (like Timer and Calendar) only open when clicked, not via swipe.
@@ -121,11 +135,14 @@ final class NotchViewModel {
 
     /// A file is being dragged onto the notch: open whichever tab takes file drops.
     func showDropTarget() {
-        guard let target = tabModules.first(where: { $0.acceptsFileDrops }) else { return }
-        select(tab: target)
+        guard !isEditingHome, let target = tabModules.first(where: { $0.acceptsFileDrops }),
+              selectedTab != ObjectIdentifier(target) else { return }
+        withAnimation(NotchMotion.shelf(reduceMotion: reduceMotion(), speed: settings.animationSpeed.multiplier)) {
+            select(tab: target)
+        }
     }
     /// Every module, whether or not the user shows it.
-    var allModules: [any NotchModule] { [battery, timer, calendar, shelf, nowPlaying, stats, levels, bluetooth, notes, calculator, mirror] }
+    var allModules: [any NotchModule] { [battery, timer, calendar, shelf, nowPlaying, stats, levels, bluetooth, notes, calculator, terminal, mirror, clipboard] }
 
     /// Home's widgets in the user's order and sizes, minus those whose feature is hidden.
     var homeWidgets: [HomeWidget] {
@@ -145,11 +162,13 @@ final class NotchViewModel {
         geometry: NotchGeometry,
         settings: NotchSettings = .ephemeral(),
         notes: NotesStore = .ephemeral(),
+        clipboard: ClipboardMonitor = ClipboardMonitor(),
         reduceMotion: @escaping () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     ) {
         self.geometry = geometry
         self.settings = settings
         self.notes = notes
+        self.clipboard = clipboard
         self.reduceMotion = reduceMotion
         timer = TimerController(duration: settings.timerLength)
         syncTimerLength()
@@ -191,10 +210,11 @@ final class NotchViewModel {
             }
         }
 
+        if isDraggingFile { showDropTarget() }
         let delay = settings.hoverDelay
         guard !isExpanded, !isDraggingFile, delay > 0 else {
             cancelPendingExpand()
-            expand()
+            expand(isDraggingFile: isDraggingFile)
             return
         }
         guard expandTask == nil else { return }   // already counting down
@@ -218,7 +238,7 @@ final class NotchViewModel {
         expandTask = nil
     }
 
-    func expand() {
+    func expand(isDraggingFile: Bool = false) {
         collapseTask?.cancel()
         collapseTask = nil
         activityTask?.cancel()
@@ -226,7 +246,10 @@ final class NotchViewModel {
         isHovered = false
 
         guard !isExpanded else { return }
-        withAnimation(NotchMotion.expandCollapse(speed: settings.animationSpeed.multiplier)) {
+        let animation = isDraggingFile
+            ? NotchMotion.shelf(reduceMotion: reduceMotion(), speed: settings.animationSpeed.multiplier)
+            : NotchMotion.expandCollapse(speed: settings.animationSpeed.multiplier)
+        withAnimation(animation) {
             presentation = .expanded
         }
     }
@@ -271,7 +294,11 @@ final class NotchViewModel {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
 
-            withAnimation(NotchMotion.expandCollapse(speed: settings.animationSpeed.multiplier)) {
+            hideClipboardPreview()
+            let animation = selectedTabModule?.acceptsFileDrops == true
+                ? NotchMotion.shelf(reduceMotion: reduceMotion(), speed: settings.animationSpeed.multiplier)
+                : NotchMotion.expandCollapse(speed: settings.animationSpeed.multiplier)
+            withAnimation(animation) {
                 presentation = .collapsed
                 selectedTab = nil
                 heldHoverHeight = 0
@@ -298,6 +325,37 @@ final class NotchViewModel {
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
             showsLevelsOverExpanded = false
+        }
+    }
+
+    private(set) var showsClipboardOverExpanded = false
+    @ObservationIgnored private var clipboardTask: Task<Void, Never>?
+
+    func showClipboardPreview() {
+        guard settings.isVisible(.clipboard), settings.showsPopUp(for: .clipboard) else { return }
+        let duration: Duration = .milliseconds(Int((settings.clipboardPreviewDuration * 1000).rounded()))
+        guard isExpanded else {
+            showActivity(from: clipboard, for: duration)
+            return
+        }
+        guard !isEditingHome, selectedTabModule !== clipboard, selectedTabModule !== shelf else { return }
+
+        showsClipboardOverExpanded = true
+        clipboardTask?.cancel()
+        clipboardTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            if !Task.isCancelled { self?.hideClipboardPreview() }
+        }
+    }
+
+    func hideClipboardPreview() {
+        clipboardTask?.cancel()
+        clipboardTask = nil
+        showsClipboardOverExpanded = false
+        if case .activity(let module) = presentation, module === clipboard {
+            activityTask?.cancel()
+            activityTask = nil
+            withAnimation(activityCloseAnimation) { presentation = .collapsed }
         }
     }
 

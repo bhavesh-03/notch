@@ -11,6 +11,9 @@ final class NotchSettings {
     /// Every feature, in the order the user arranged them.
     private(set) var featureOrder: [NotchFeature]
     private(set) var hiddenFeatures: Set<NotchFeature>
+    /// The opt-in features (`NotchFeature.isOptIn`) the user turned on. Stored separately from
+    /// `hiddenFeatures`, whose absence means "shown", so these start off without a migration.
+    private(set) var enabledOptIns: Set<NotchFeature>
 
     /// Expanded width. Changing it resizes the panel, so it's reported through `onGeometryChanged`.
     var width: NotchWidth {
@@ -61,6 +64,14 @@ final class NotchSettings {
     /// Features whose pop-up the user turned off. Stored as the exceptions, so a feature that gains
     /// a pop-up in a later version starts with it on.
     private(set) var mutedPopUps: Set<NotchFeature>
+    /// How long the clipboard preview pop-up stays visible after copying, in seconds.
+    var clipboardPreviewDuration: Double {
+        didSet {
+            let clamped = clipboardPreviewDuration.clamped(to: Self.clipboardPreviewDurationRange)
+            if clipboardPreviewDuration != clamped { clipboardPreviewDuration = clamped; return }
+            save(clipboardPreviewDuration, Keys.clipboardPreviewDuration)
+        }
+    }
 
     /// The timer's length in seconds: set here or with the timer page's ruler, and kept across launches.
     var timerLength: Double {
@@ -82,14 +93,21 @@ final class NotchSettings {
     var timerPlaysSound: Bool {
         didSet { save(timerPlaysSound, Keys.timerPlaysSound) }
     }
+    /// Font size (pt) used in the terminal page.
+    var terminalFontSize: Double {
+        didSet { save(terminalFontSize, Keys.terminalFontSize) }
+    }
 
     static let defaultTimerLength: Double = 25 * 60
     static let defaultTimerPresets: [Double] = [5, 10, 25, 45]
     static let presetRange: ClosedRange<Double> = 1...120
+    static let terminalFontSizeRange: ClosedRange<Double> = 9...16
 
     @ObservationIgnored var onTimerLengthChanged: ((Double) -> Void)?
 
     static let hoverDelayRange: ClosedRange<Double> = 0...1
+    static let defaultClipboardPreviewDuration: Double = 2.5
+    static let clipboardPreviewDurationRange: ClosedRange<Double> = 0.1...5.0
     static let defaultCornerRadius: Double = 24
     static let cornerRadiusRange: ClosedRange<Double> = 12...32
 
@@ -112,6 +130,7 @@ final class NotchSettings {
         self.defaults = defaults
         featureOrder = Self.normalized(order: Self.features(forKey: Keys.featureOrder, in: defaults))
         hiddenFeatures = Set(Self.features(forKey: Keys.hiddenFeatures, in: defaults))
+        enabledOptIns = Set(Self.features(forKey: Keys.enabledOptIns, in: defaults))
         // `didSet` doesn't run for assignments in init, so loading doesn't write anything back.
         width = defaults.string(forKey: Keys.width).flatMap(NotchWidth.init(rawValue:)) ?? .standard
         cornerRadius = (defaults.object(forKey: Keys.cornerRadius) as? Double)?.clamped(to: Self.cornerRadiusRange) ?? Self.defaultCornerRadius
@@ -124,12 +143,15 @@ final class NotchSettings {
         hapticFeedbackEnabled = defaults.object(forKey: Keys.hapticFeedbackEnabled) as? Bool ?? false
         showsSettingsButton = defaults.object(forKey: Keys.showsSettingsButton) as? Bool ?? true
         mutedPopUps = Set(Self.features(forKey: Keys.mutedPopUps, in: defaults))
+        clipboardPreviewDuration = (defaults.object(forKey: Keys.clipboardPreviewDuration) as? Double)?
+            .clamped(to: Self.clipboardPreviewDurationRange) ?? Self.defaultClipboardPreviewDuration
         homeLayout = defaults.data(forKey: Keys.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .default
         timerLength = (defaults.object(forKey: Keys.timerLength) as? Double)?.clamped(to: TimerState.durationRange) ?? Self.defaultTimerLength
         timerPresets = Self.normalized(presets: defaults.array(forKey: Keys.timerPresets) as? [Double])
         showsTimerPresets = defaults.object(forKey: Keys.showsTimerPresets) as? Bool ?? true
         timerNotifies = defaults.object(forKey: Keys.timerNotifies) as? Bool ?? true
         timerPlaysSound = defaults.object(forKey: Keys.timerPlaysSound) as? Bool ?? true
+        terminalFontSize = (defaults.object(forKey: Keys.terminalFontSize) as? Double)?.clamped(to: Self.terminalFontSizeRange) ?? 11
     }
 
     /// Settings kept in a throwaway domain, for tests and previews, so they never read or change the
@@ -145,15 +167,17 @@ final class NotchSettings {
 
     /// The features to show, in order.
     var visibleFeatures: [NotchFeature] {
-        featureOrder.filter { !hiddenFeatures.contains($0) }
+        featureOrder.filter(isVisible)
     }
 
     func isVisible(_ feature: NotchFeature) -> Bool {
-        !hiddenFeatures.contains(feature)
+        feature.isOptIn ? enabledOptIns.contains(feature) : !hiddenFeatures.contains(feature)
     }
 
     func setVisible(_ feature: NotchFeature, _ isVisible: Bool) {
-        if isVisible {
+        if feature.isOptIn {
+            if isVisible { enabledOptIns.insert(feature) } else { enabledOptIns.remove(feature) }
+        } else if isVisible {
             hiddenFeatures.remove(feature)
         } else {
             hiddenFeatures.insert(feature)
@@ -179,6 +203,7 @@ final class NotchSettings {
     func resetFeatures() {
         featureOrder = NotchFeature.allCases
         hiddenFeatures = []
+        enabledOptIns = []
         saveFeatures()
     }
 
@@ -221,6 +246,7 @@ final class NotchSettings {
         swipeNavigationEnabled = true
         hapticFeedbackEnabled = false
         mutedPopUps = []
+        clipboardPreviewDuration = Self.defaultClipboardPreviewDuration
         save([String](), Keys.mutedPopUps)
     }
 
@@ -259,6 +285,7 @@ final class NotchSettings {
     private enum Keys {
         static let featureOrder = "settings.featureOrder"
         static let hiddenFeatures = "settings.hiddenFeatures"
+        static let enabledOptIns = "settings.enabledOptInFeatures"
         static let width = "settings.width"
         static let cornerRadius = "settings.cornerRadius"
         static let accent = "settings.accent"
@@ -270,12 +297,14 @@ final class NotchSettings {
         static let hapticFeedbackEnabled = "settings.hapticFeedbackEnabled"
         static let showsSettingsButton = "settings.showsSettingsButton"
         static let mutedPopUps = "settings.mutedPopUps"
+        static let clipboardPreviewDuration = "settings.clipboardPreviewDurationSeconds"
         static let homeLayout = "settings.homeLayout"
         static let timerLength = "settings.timerLength"
         static let timerPresets = "settings.timerPresets"
         static let showsTimerPresets = "settings.showsTimerPresets"
         static let timerNotifies = "settings.timerNotifies"
         static let timerPlaysSound = "settings.timerPlaysSound"
+        static let terminalFontSize = "settings.terminalFontSize"
     }
 
     private func save(_ value: Any, _ key: String) {
@@ -285,6 +314,7 @@ final class NotchSettings {
     private func saveFeatures() {
         defaults.set(featureOrder.map(\.rawValue), forKey: Keys.featureOrder)
         defaults.set(hiddenFeatures.map(\.rawValue).sorted(), forKey: Keys.hiddenFeatures)
+        defaults.set(enabledOptIns.map(\.rawValue).sorted(), forKey: Keys.enabledOptIns)
         onFeaturesChanged?()
     }
 

@@ -16,7 +16,8 @@ struct NotchView: View {
         switch viewModel.presentation {
         case .collapsed: geometry.collapsedRect.size
         case .expanded: geometry.expandedSize(height: viewModel.expandedHeight)
-        case .activity: geometry.activitySize
+        case .activity(let module):
+            geometry.activitySize(detailHeight: module.feature == .clipboard ? 56 : NotchGeometry.activityDetailHeight)
         }
     }
 
@@ -70,14 +71,22 @@ struct NotchView: View {
             .clipShape(notchShape)
             // Below the clip on purpose: `.animation` only animates what's above it. Above the clip,
             // the clip would jump to the new size while the shape animated inside it, hiding a shrink.
-            .animation(NotchMotion.pageResize(reduceMotion: reduceMotion, speed: motionSpeed), value: viewModel.expandedHeight)
+            .animation(pageResizeAnimation, value: viewModel.expandedHeight)
             .animation(NotchMotion.pageResize(reduceMotion: reduceMotion, speed: motionSpeed), value: viewModel.settings.cornerRadius)
             .environment(\.notchAccent, viewModel.settings.accent.color)
             .environment(\.calendarLayout, viewModel.settings.calendarLayout)
             .environment(\.timerPresets, viewModel.settings.showsTimerPresets ? viewModel.settings.timerPresets.map { $0 * 60 } : [])
             .environment(\.hapticFeedbackEnabled, viewModel.settings.hapticFeedbackEnabled)
+            .environment(\.terminalFontSize, viewModel.settings.terminalFontSize)
             .contextMenu { appMenu }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var pageResizeAnimation: Animation {
+        if viewModel.selectedTabModule?.acceptsFileDrops == true || !viewModel.isExpanded {
+            return NotchMotion.shelf(reduceMotion: reduceMotion, speed: motionSpeed)
+        }
+        return NotchMotion.pageResize(reduceMotion: reduceMotion, speed: motionSpeed)
     }
 
     private var earModule: (any NotchModule)? {
@@ -134,9 +143,18 @@ struct NotchView: View {
             if viewModel.showsLevelsOverExpanded {
                 levelsOverlay
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else if viewModel.showsClipboardOverExpanded, viewModel.settings.showsPopUp(for: .clipboard),
+                      viewModel.selectedTabModule !== viewModel.shelf, viewModel.selectedTabModule !== viewModel.clipboard,
+                      let entry = viewModel.clipboard.entry {
+                ClipboardPreview(entry: entry)
+                    .frame(maxWidth: 270)
+                    .padding(.bottom, 8)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
             }
         }
         .animation(.snappy, value: viewModel.showsLevelsOverExpanded)
+        .animation(.easeInOut(duration: 0.18), value: viewModel.showsClipboardOverExpanded)
         .transition(.opacity)
     }
 
@@ -228,9 +246,11 @@ struct NotchView: View {
                         Image(systemName: "gearshape.fill")
                             .font(.caption.weight(.medium))
                             .frame(width: 24, height: 22)
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .glassControl(in: Capsule())
                             .contentShape(Capsule())
                     }
+                    .accessibilityLabel("Settings")
                     .help("Settings")
                 }
             }
@@ -299,6 +319,7 @@ struct NotchView: View {
                 .foregroundStyle(.white.opacity(selected ? 1 : 0.55))
                 .contentShape(Capsule())
         }
+        .help(title)
     }
 
     /// Toggles its page: opens it, or goes back to Home if it's already open.
@@ -321,8 +342,8 @@ struct NotchView: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: geometry.notchRect.height)
             AnyView(module.content(for: .page))
-                .padding(.horizontal, 24)
-                .padding(.top, 2)
+                .padding(.horizontal, NotchGeometry.tabPageHorizontalInset)
+                .padding(.top, NotchGeometry.tabPageTopInset)
                 .padding(.bottom, 10)
                 .frame(maxHeight: .infinity)
         }
@@ -391,6 +412,12 @@ struct NotchView: View {
             withAnimation(.snappy) { viewModel.beginEditingHome() }
         }
         .disabled(viewModel.isEditingHome)
+        let clipboardEnabled = viewModel.settings.isVisible(.clipboard)
+        Button(clipboardEnabled ? "Clipboard History" : "Enable Clipboard History") {
+            if !clipboardEnabled { viewModel.settings.setVisible(.clipboard, true) }
+            viewModel.select(tab: viewModel.clipboard)
+            viewModel.expand()
+        }
         Button("Settings…") {
             viewModel.onOpenSettings?()
         }
@@ -487,4 +514,3 @@ private struct TabLabelStyle: LabelStyle {
 extension EnvironmentValues {
     @Entry var hapticFeedbackEnabled: Bool = false
 }
-

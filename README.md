@@ -34,10 +34,12 @@ Notch lives in the space around your camera. At rest it's just the notch, with a
 **Tools**
 - **Timer** with an iOS-style ruler, presets and a notification when it ends.
 - **Calendar** with the day's events and **Join** for Meet, Zoom, Teams, FaceTime and Webex calls, laid out as a day strip or a month grid beside or above the events.
-- **Files**: a shelf to drop files on and drag them out again later, with a button to clear it.
+- **Files**: keep up to 12 files or folders on the shelf. Click rows to select a batch, then drag a selected tile or use **Copy** and paste into Finder. **Copy All** copies the whole shelf. Use the row’s menu to rename an imported copy if the source didn’t provide a filename.
+- **Clipboard**: keep your 10 most recent text, image, PDF and file copies on this Mac. Right-click the notch and choose **Enable Clipboard History**, or enable Clipboard under **Settings → Features**. Browse the cards in the Clipboard tab to see previews, source apps and copy times. Swipe over the cards to browse them, or swipe over the Clipboard header to change tabs. Click a card to copy it again, or use **Clear History**. Control the pop-up under **Settings → Behavior**.
 - **Notes**: quick notes you type right in the notch.
 - **Calculator** with a keypad, live results and history.
 - **Mirror**: a quick look at your camera.
+- **Terminal** (off until you turn it on in Settings → Features): your shell in its own tab, with copy, clear and restart controls.
 
 **Yours to shape**
 - Choose which features appear, the order of their tabs, the notch's width, corners and accent color, hover delay, animation speed, swipe navigation, haptic feedback, and which pop-ups show.
@@ -97,6 +99,8 @@ Notch asks for each permission only when a feature first needs it, and every fea
 | **Automation** (Spotify, Music) | Playing and pausing those apps from the notch |
 | **Notifications** | Telling you when a timer ends |
 
+Commands you run in the **Terminal** tab run as Notch, so they can use whatever you've granted Notch above (Accessibility, the camera, your calendars) without macOS asking again, just as commands in Terminal.app use what you've granted it. That's one reason the Terminal tab is off until you turn it on.
+
 ## Using Notch
 
 - **Hover** over the notch to open it; move away to close it.
@@ -105,6 +109,7 @@ Notch asks for each permission only when a feature first needs it, and every fea
 - **Edit Home**: drag widgets to move them, drag a corner to resize, tap **−** to remove, **Add Widget** to bring one back.
 - **Drag a file** toward the notch to drop it on the shelf.
 - **Tap** the timer or calendar widget to open its page.
+- **Terminal**: turn it on in Settings → Features, then open its tab and click inside to type. The shell keeps running when you switch tabs; Restart Session starts a fresh one.
 
 ## Privacy
 

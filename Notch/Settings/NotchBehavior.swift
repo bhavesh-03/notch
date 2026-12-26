@@ -36,7 +36,8 @@ extension NotchFeature {
         case .calendar: "Meeting starting"
         case .nowPlaying: "New track"
         case .devices: "Device connected"
-        case .files, .mirror, .systemStats, .levels, .notes, .calculator: nil
+        case .clipboard: "Clipboard preview"
+        case .files, .mirror, .systemStats, .levels, .notes, .calculator, .terminal: nil
         }
     }
 

@@ -40,7 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         guard let geometry = currentGeometry() else { return }
         
-        let viewModel = NotchViewModel(geometry: geometry, settings: settings, notes: NotesStore())
+        let viewModel = NotchViewModel(
+            geometry: geometry, settings: settings, notes: NotesStore(),
+            clipboard: ClipboardMonitor(historyURL: ClipboardMonitor.defaultHistoryURL)
+        )
         self.viewModel = viewModel
         let panel = NotchPanel(contentRect: geometry.panelRect)
         panel.contentView = NSHostingView(rootView: NotchView(viewModel: viewModel))
@@ -58,6 +61,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         self.panel = panel
         
+        viewModel.clipboard.onChange = { [weak viewModel] in
+            guard let viewModel else { return }
+            if viewModel.clipboard.entry != nil {
+                viewModel.showClipboardPreview()
+            } else {
+                viewModel.hideClipboardPreview()
+            }
+        }
+
         let timer = viewModel.timer
         timer.onStart = { [notifications, settings] in
             guard settings.timerNotifies else { return }
@@ -163,6 +175,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             viewModel.nowPlaying.stop()    // ends the helper process
         }
+        if settings.isVisible(.clipboard) {
+            viewModel.clipboard.start()
+        } else {
+            viewModel.clipboard.stop()
+            viewModel.hideClipboardPreview()
+        }
+        if !settings.isVisible(.terminal) {
+            viewModel.terminal.stop()      // ends the shell; it starts again when the tab is opened
+        }
         if settings.isVisible(.devices) {
             viewModel.bluetooth.start()    // macOS asks for Bluetooth permission the first time
         } else {
@@ -211,30 +232,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleScrollWheel(_ event: NSEvent) {
-        guard let viewModel, viewModel.isExpanded, viewModel.settings.swipeNavigationEnabled, !viewModel.isEditingHome, !viewModel.isEditingText else { return }
-        // Modal pages like Timer and Calendar handle their own scrolling and shouldn't swipe tabs
-        guard viewModel.selectedTabModule?.tab?.style != .page else { return }
-
-        let mouse = NSEvent.mouseLocation
-        let swipeStartRect = viewModel.geometry.panelRect
-
         if event.phase == .began {
-            // Use the full panel, not the currently visible shape, so short pages can still start a swipe.
-            guard swipeStartRect.contains(mouse) else { return }
-            isTrackingSwipeGesture = true
+            isTrackingSwipeGesture = viewModel?.canStartTabSwipe(at: NSEvent.mouseLocation) == true
         }
-
-        guard isTrackingSwipeGesture else { return }
+        defer {
+            if event.phase == .ended || event.phase == .cancelled {
+                isTrackingSwipeGesture = false
+            }
+        }
+        guard isTrackingSwipeGesture, let viewModel, viewModel.allowsTabSwipes else { return }
 
         swipeTracker.handleScrollWheel(event) { [weak viewModel] swipedLeft in
             guard let viewModel else { return }
             withAnimation(NotchMotion.earHandover(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, speed: viewModel.settings.animationSpeed.multiplier)) {
                 viewModel.navigateTab(forward: swipedLeft)
             }
-        }
-
-        if event.phase == .ended || event.phase == .cancelled {
-            isTrackingSwipeGesture = false
         }
     }
 
@@ -261,9 +273,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         
         if activeRect.contains(mouse) {
             viewModel.pointerEntered(isDraggingFile: isDraggingFile)
-            if isDraggingFile {
-                viewModel.showDropTarget()
-            }
         } else {
             viewModel.pointerLeft()
         }
