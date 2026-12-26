@@ -36,7 +36,7 @@ enum SettingsTab: CaseIterable {
         case .features: CGSize(width: 500, height: 540)
         case .home: CGSize(width: 500, height: 400)
         case .look: CGSize(width: 500, height: 440)
-        case .behavior: CGSize(width: 500, height: 536)
+        case .behavior: CGSize(width: 500, height: 648)
         case .timer: CGSize(width: 500, height: 568)
         case .terminal: CGSize(width: 500, height: 220)
         case .calendar: CGSize(width: 500, height: 460)
@@ -478,6 +478,18 @@ struct BehaviorSettings: View {
                 Text("Pop-ups")
             } footer: {
                 Text("Shown briefly while the notch is closed. Hidden features can't show theirs.")
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Charging glow", isOn: $settings.showsChargingGlow)
+                    .disabled(!settings.isVisible(.battery))
+                LabeledContent("See how it looks") {
+                    Button("Preview") { settings.onPreviewChargingGlow?() }
+                }
+                .disabled(!settings.isVisible(.battery) || !settings.showsChargingGlow)
+            } footer: {
+                Text("When you connect the charger, a light runs along the edge of the screen into the notch. It's skipped with Reduce Motion on.")
                     .foregroundStyle(.secondary)
             }
 
